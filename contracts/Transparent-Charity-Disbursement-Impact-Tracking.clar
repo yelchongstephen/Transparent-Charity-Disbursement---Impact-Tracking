@@ -7,6 +7,13 @@
 (define-constant err-milestone-not-ready (err u105))
 (define-constant err-insufficient-funds (err u106))
 
+(define-constant tier-bronze u100000)
+(define-constant tier-silver u500000)
+(define-constant tier-gold u1000000)
+(define-constant tier-platinum u5000000)
+(define-constant tier-diamond u10000000)
+
+
 (define-map campaigns
   { campaign-id: uint }
   {
@@ -223,5 +230,67 @@
     (asserts! (is-eq tx-sender contract-owner) err-owner-only)
     (asserts! (<= rate u1000) err-invalid-amount)
     (ok (var-set platform-fee-rate rate))
+  )
+)
+
+(define-map donor-stats
+  principal
+  {
+    total-donated: uint,
+    campaigns-supported: uint,
+    first-donation-block: uint,
+    last-donation-block: uint,
+    tier: (string-ascii 10)
+  }
+)
+
+(define-data-var leaderboard-size uint u10)
+
+(define-private (calculate-tier (amount uint))
+  (if (>= amount tier-diamond)
+    "diamond"
+    (if (>= amount tier-platinum)
+      "platinum"
+      (if (>= amount tier-gold)
+        "gold"
+        (if (>= amount tier-silver)
+          "silver"
+          (if (>= amount tier-bronze)
+            "bronze"
+            "none"
+          )
+        )
+      )
+    )
+  )
+)
+
+(define-private (update-donor-stats (donor principal) (amount uint) (campaign-id uint))
+  (let
+    (
+      (existing-stats (map-get? donor-stats donor))
+      (current-total (match existing-stats stats (get total-donated stats) u0))
+      (current-campaigns (match existing-stats stats (get campaigns-supported stats) u0))
+      (first-block (match existing-stats stats (get first-donation-block stats) stacks-block-height))
+      (new-total (+ current-total amount))
+    )
+    (map-set donor-stats donor {
+      total-donated: new-total,
+      campaigns-supported: (+ current-campaigns u1),
+      first-donation-block: first-block,
+      last-donation-block: stacks-block-height,
+      tier: (calculate-tier new-total)
+    })
+  )
+)
+
+(define-read-only (get-donor-stats (donor principal))
+  (map-get? donor-stats donor)
+)
+
+(define-read-only (get-donor-tier (donor principal))
+  (match (map-get? donor-stats donor)
+    stats (ok (get tier stats))
+    (ok "none")
   )
 )
