@@ -294,3 +294,73 @@
     (ok "none")
   )
 )
+
+
+(define-map campaign-updates
+  { campaign-id: uint, update-id: uint }
+  {
+    message: (string-ascii 500),
+    posted-by: principal,
+    posted-at: uint,
+    milestone-ref: (optional uint)
+  }
+)
+
+(define-map campaign-update-count
+  { campaign-id: uint }
+  { count: uint }
+)
+
+(define-public (post-campaign-update 
+    (campaign-id uint) 
+    (message (string-ascii 500))
+    (milestone-ref (optional uint))
+  )
+  (let
+    (
+      (campaign (unwrap! (map-get? campaigns { campaign-id: campaign-id }) err-not-found))
+      (current-count (default-to { count: u0 } (map-get? campaign-update-count { campaign-id: campaign-id })))
+      (update-id (get count current-count))
+    )
+    (asserts! (is-eq tx-sender (get creator campaign)) err-unauthorized)
+    (asserts! (is-eq (get status campaign) "active") err-campaign-closed)
+    (map-set campaign-updates
+      { campaign-id: campaign-id, update-id: update-id }
+      {
+        message: message,
+        posted-by: tx-sender,
+        posted-at: stacks-block-height,
+        milestone-ref: milestone-ref
+      }
+    )
+    (map-set campaign-update-count
+      { campaign-id: campaign-id }
+      { count: (+ update-id u1) }
+    )
+    (ok update-id)
+  )
+)
+
+(define-read-only (get-campaign-update (campaign-id uint) (update-id uint))
+  (map-get? campaign-updates { campaign-id: campaign-id, update-id: update-id })
+)
+
+(define-read-only (get-campaign-update-count (campaign-id uint))
+  (match (map-get? campaign-update-count { campaign-id: campaign-id })
+    count-data (ok (get count count-data))
+    (ok u0)
+  )
+)
+
+(define-read-only (get-latest-campaign-update (campaign-id uint))
+  (let
+    (
+      (count (default-to { count: u0 } (map-get? campaign-update-count { campaign-id: campaign-id })))
+      (last-id (get count count))
+    )
+    (if (> last-id u0)
+      (map-get? campaign-updates { campaign-id: campaign-id, update-id: (- last-id u1) })
+      none
+    )
+  )
+)
